@@ -273,8 +273,19 @@ window.BuzulApp.Teacher = (function () {
       urlInput.value = status.databaseURL;
     }
     if (badge) {
-      badge.className = status.isCloud ? 'cloud-pill online' : 'cloud-pill local';
-      badge.textContent = status.isCloud ? '🟢 Bulut Senkronizasyonu Aktif (Firebase)' : '🟡 Yerel / Demo Modu (Aynı Tarayıcı)';
+      if (status.isFirebase) {
+        badge.className = 'cloud-pill online';
+        badge.textContent = '🟢 Özel Firebase Bulutu Aktif (Tüm Ağlar)';
+      } else if (status.isCloud) {
+        badge.className = 'cloud-pill online';
+        badge.textContent = `🟢 Canlı Bulut Ağı Aktif (${status.brokerLabel || 'WSS'} — Farklı Cihaz/Ağ Senkronize)`;
+      } else if (status.isConnecting) {
+        badge.className = 'cloud-pill local';
+        badge.textContent = '🟡 Bulut Sunucusuna Bağlanılıyor...';
+      } else {
+        badge.className = 'cloud-pill local';
+        badge.textContent = '❄️ Çevrimdışı Yerel Mod (İnternet Yok)';
+      }
     }
   }
 

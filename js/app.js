@@ -902,6 +902,8 @@ window.BuzulApp.App = (function () {
 
     const lbRoom = document.getElementById('lb-room-name');
     if (lbRoom) lbRoom.textContent = state.room;
+    const lbCount = document.getElementById('lb-player-count');
+    if (lbCount) lbCount.textContent = `👥 ${players.length} Kâşif`;
 
     const podiumEl = document.getElementById('live-podium');
     if (podiumEl) {
@@ -984,14 +986,22 @@ window.BuzulApp.App = (function () {
   function updateCloudPill(status) {
     const pill = document.getElementById('topbar-cloud-pill');
     if (!pill) return;
-    if (status.isCloud) {
+    if (status.isFirebase) {
       pill.className = 'topbar-pill online';
-      pill.textContent = '🟢 Canlı Bulut';
-      pill.title = 'Firebase Realtime Database bağlı: Farklı cihazlar milisaniyeler içinde senkronize!';
+      pill.textContent = '🟢 Canlı Bulut (Firebase)';
+      pill.title = 'Özel Firebase Realtime Database bağlı: Tüm cihazlar ve ağlar anlık senkronize!';
+    } else if (status.isCloud) {
+      pill.className = 'topbar-pill online';
+      pill.textContent = '🟢 Canlı Bulut Ağı';
+      pill.title = `${status.brokerLabel || 'Bulut Ağı'} aktif: Farklı cihaz ve ağlardaki tüm öğrenciler anlık senkronize!`;
+    } else if (status.isConnecting) {
+      pill.className = 'topbar-pill local';
+      pill.textContent = '🟡 Buluta Bağlanıyor...';
+      pill.title = 'Gerçek zamanlı çok oyunculu bulut sunucusuna bağlanılıyor...';
     } else {
       pill.className = 'topbar-pill local';
-      pill.textContent = '❄️ Yerel Mod';
-      pill.title = 'Çoklu cihaz bulut senkronizasyonu için Öğretmen Panelinden Firebase bağlayabilirsiniz.';
+      pill.textContent = '❄️ Çevrimdışı (Yerel)';
+      pill.title = 'İnternet bağlantısı bulunamadı; şu an yalnızca bu cihazda yerel mod aktif.';
     }
   }
 
