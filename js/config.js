@@ -60,14 +60,14 @@ window.BuzulApp.CONFIG = {
   ],
 
   /**
-   * İsteğe Bağlı: Kendi Firebase Realtime Database bilgilerinizi buraya yazarsanız
-   * tüm öğrenciler otomatik olarak doğrudan bulut veritabanınıza bağlanır.
+   * Kalıcı Firebase Realtime Database Bağlantısı:
+   * Tüm cihazlar ve farklı ağlardaki öğrenciler otomatik olarak bu bulut veritabanına bağlanır.
    */
   FIREBASE: {
     apiKey: '',
     authDomain: '',
-    databaseURL: '',
-    projectId: '',
+    databaseURL: 'https://buzulkasifi-default-rtdb.europe-west1.firebasedatabase.app',
+    projectId: 'buzulkasifi',
     storageBucket: '',
     messagingSenderId: '',
     appId: ''

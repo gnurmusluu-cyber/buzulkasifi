@@ -39,7 +39,10 @@ window.BuzulApp.App = (function () {
     countdownLastWholeSec: 99,
     shuffleInterval: null,
     roomPlayers: {},
-    unsubscribeRoom: null
+    allPlayers: {},
+    lbScope: 'room', // 'room' | 'all'
+    unsubscribeRoom: null,
+    unsubscribeAll: null
   };
 
   function escapeHtml(str) {
@@ -233,6 +236,14 @@ window.BuzulApp.App = (function () {
           state.level
         );
       } else if (state.screen === 'finish') {
+        renderLeaderboardAndPodium();
+      }
+    });
+
+    if (state.unsubscribeAll) state.unsubscribeAll();
+    state.unsubscribeAll = window.BuzulApp.DB.subscribeAllRooms((allMap) => {
+      state.allPlayers = allMap || {};
+      if (state.screen === 'finish' && state.lbScope === 'all') {
         renderLeaderboardAndPodium();
       }
     });
@@ -879,7 +890,8 @@ window.BuzulApp.App = (function () {
   }
 
   function renderLeaderboardAndPodium() {
-    const players = window.BuzulApp.DB.enrichPlayersWithBadges(state.roomPlayers);
+    const sourceMap = state.lbScope === 'all' ? state.allPlayers : state.roomPlayers;
+    const players = window.BuzulApp.DB.enrichPlayersWithBadges(sourceMap);
     const totalSteps = window.BuzulApp.CONFIG.TOTAL_STEPS;
 
     const me = players.find((p) => p.id === state.playerId);
@@ -901,9 +913,11 @@ window.BuzulApp.App = (function () {
     }
 
     const lbRoom = document.getElementById('lb-room-name');
-    if (lbRoom) lbRoom.textContent = state.room;
+    if (lbRoom) lbRoom.textContent = state.lbScope === 'all' ? 'Tüm Şubeler' : state.room;
     const lbCount = document.getElementById('lb-player-count');
     if (lbCount) lbCount.textContent = `👥 ${players.length} Kâşif`;
+    document.getElementById('btn-lb-scope-room')?.classList.toggle('active', state.lbScope === 'room');
+    document.getElementById('btn-lb-scope-all')?.classList.toggle('active', state.lbScope === 'all');
 
     const podiumEl = document.getElementById('live-podium');
     if (podiumEl) {
@@ -959,6 +973,7 @@ window.BuzulApp.App = (function () {
               .join('');
 
             const lvlText = p.level ? `Sv.${p.level} • ` : '';
+            const roomTag = state.lbScope === 'all' && p.room ? `<span class="lb-room-chip">${escapeHtml(p.room)}</span>` : '';
             return `
               <tr class="${p.id === state.playerId ? 'lb-me-row' : ''}">
                 <td class="lb-rank">#${p.rank}</td>
@@ -967,6 +982,7 @@ window.BuzulApp.App = (function () {
                 </td>
                 <td class="lb-name-td">
                   <strong>${escapeHtml(p.name)}</strong>
+                  ${roomTag}
                   ${p.id === state.playerId ? '<span class="me-tag">Sen</span>' : ''}
                   <small>${p.status === 'finished' ? '🏆 3 Seviyeyi Tamamladı' : `${lvlText}Soru ${p.step || 0}/${totalSteps}`}</small>
                 </td>
@@ -1098,6 +1114,16 @@ window.BuzulApp.App = (function () {
     document.getElementById('btn-back-studio')?.addEventListener('click', () => {
       window.BuzulApp.Audio.playClick();
       showScreen('lobby');
+    });
+    document.getElementById('btn-lb-scope-room')?.addEventListener('click', () => {
+      window.BuzulApp.Audio.playClick();
+      state.lbScope = 'room';
+      renderLeaderboardAndPodium();
+    });
+    document.getElementById('btn-lb-scope-all')?.addEventListener('click', () => {
+      window.BuzulApp.Audio.playClick();
+      state.lbScope = 'all';
+      renderLeaderboardAndPodium();
     });
 
     if (params.get('teacher') === '1') {

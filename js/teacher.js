@@ -295,30 +295,32 @@ window.BuzulApp.Teacher = (function () {
     if (!raw) {
       window.BuzulApp.DB.disconnectFirebase();
       syncFirebaseInputs();
-      if (msgEl) msgEl.textContent = 'Bulut bağlantısı kesildi, yerel moda geçildi.';
+      if (msgEl) msgEl.textContent = 'Özel Firebase bağlantısı kaldırıldı.';
       return;
     }
 
-    let cfg = null;
-    if (raw.startsWith('{')) {
-      try {
-        cfg = JSON.parse(raw);
-      } catch (e) {
-        if (msgEl) msgEl.textContent = 'Geçersiz JSON biçimi. Sadece databaseURL de yapıştırabilirsiniz.';
-        return;
-      }
-    } else {
-      cfg = { databaseURL: raw };
+    const parsed = window.BuzulApp.DB.parseFirebaseInput(raw);
+    if (!parsed || !parsed.databaseURL) {
+      if (msgEl) msgEl.textContent = '⚠️ Geçerli bir Firebase Realtime Database URL bulunamadı (örn: https://proje-default-rtdb.europe-west1.firebasedatabase.app).';
+      return;
     }
 
-    const res = window.BuzulApp.DB.connectFirebase(cfg);
-    syncFirebaseInputs();
-    if (res.ok) {
-      if (msgEl) msgEl.textContent = '✅ Firebase Realtime Database bağlandı! Şimdi öğrenci linkini paylaşabilirsiniz.';
-      switchRoom(activeRoom);
-    } else {
-      if (msgEl) msgEl.textContent = '⚠️ ' + res.reason;
-    }
+    if (msgEl) msgEl.textContent = '⏳ Firebase bağlantısı ve yazma izinleri test ediliyor...';
+
+    window.BuzulApp.DB.testFirebaseConnection(parsed).then((testRes) => {
+      if (!testRes.ok) {
+        if (msgEl) msgEl.textContent = '❌ ' + testRes.reason;
+        return;
+      }
+      const res = window.BuzulApp.DB.connectFirebase(parsed);
+      syncFirebaseInputs();
+      if (res.ok) {
+        if (msgEl) msgEl.textContent = '✅ Firebase Realtime Database doğrulandı ve bağlandı! Artık tüm cihaz ve ağlar anlık senkronize.';
+        switchRoom(activeRoom);
+      } else {
+        if (msgEl) msgEl.textContent = '⚠️ ' + res.reason;
+      }
+    });
   }
 
   function copyShareLink() {

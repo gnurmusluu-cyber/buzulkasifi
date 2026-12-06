@@ -1,8 +1,6 @@
 /**
- * Buzul Kâşifi — 3 Katmanlı Gerçek Zamanlı Çok Oyunculu Bulut Veritabanı
- * 1) Özel Firebase Realtime Database (Öğretmen Panelinden veya config.js ile bağlanırsa)
- * 2) Sıfır Kurulumlu Otomatik Bulut Ağı (WSS MQTT Retained Sync — farklı cihaz ve ağlarda anında çalışır!)
- * 3) Çevrimdışı Yerel Yedek (BroadcastChannel + localStorage)
+ * Buzul Kâşifi — Gerçek Zamanlı Firebase Realtime Database (+ Otomatik Bulut WSS & Yerel Yedek)
+ * Hem Firebase SDK (WebSocket) hem HTTPS REST yedeklemesiyle tüm cihaz ve ağlarda %100 güvenilir senkronizasyon.
  */
 window.BuzulApp = window.BuzulApp || {};
 
@@ -12,7 +10,6 @@ window.BuzulApp.DB = (function () {
   const CHANNEL_NAME = 'buzul_kasifi_sync_v1';
   const CLOUD_PREFIX = 'buzul_kasifi_2026_v2';
 
-  // Çoklu güvenli WebSocket (WSS) bulut sunucuları (okul/kurum güvenlik duvarları için 443 dahil yedekli)
   const CLOUD_BROKERS = [
     { url: 'wss://broker.emqx.io:8084/mqtt', label: 'EMQX Bulut' },
     { url: 'wss://broker.hivemq.com:8884/mqtt', label: 'HiveMQ Bulut' },
@@ -24,20 +21,23 @@ window.BuzulApp.DB = (function () {
   let fbDb = null;
   let activeConfig = null;
   let fbRoomRefs = {}; // { [roomId]: { ref, cb } }
+  let fbAllRef = null;
+  let fbAllCb = null;
+  let fbRestPollTimer = null;
+  let lastError = '';
 
-  // Cloud MQTT state
+  // Cloud MQTT fallback state (used only when no Firebase URL is set)
   let mqttClient = null;
   let mqttConnected = false;
-  let mqttBrokerIndex = 0;
   let mqttBrokerLabel = '';
   let mqttConnectTimer = null;
   let subscribedCloudRooms = new Set();
   let cloudRooms = {}; // { [roomId]: { players: {}, resetAt: 0 } }
-  let pendingCloudPublishes = new Map(); // topic -> payloadString
-  let myPublishedTopics = new Map(); // topic -> payloadString (re-flushed on broker failover/reconnect)
+  let pendingCloudPublishes = new Map();
+  let myPublishedTopics = new Map();
 
-  // Shared listeners by roomId
   let roomListenersMap = {}; // { [roomId]: Set<fn> }
+  let allRoomsListeners = new Set();
   let statusListeners = new Set();
   let bc = null;
   let demoInterval = null;
@@ -57,6 +57,64 @@ window.BuzulApp.DB = (function () {
 
   function sanitizePlayerId(id) {
     return String(id || 'p_' + Date.now()).replace(/[^A-Za-z0-9_-]/g, '_');
+  }
+
+  /**
+   * Öğretmenin yapıştırdığı ham URL, JSON veya Firebase Console JS kodunu akıllıca ayrıştırır.
+   */
+  function parseFirebaseInput(rawInput) {
+    if (!rawInput) return null;
+    if (typeof rawInput === 'object') {
+      return rawInput.databaseURL ? normalizeFbConfig(rawInput) : null;
+    }
+    const text = String(rawInput).trim();
+    if (!text) return null;
+
+    // 1. Doğrudan URL yapıştırıldıysa
+    if (/^https?:\/\/[a-z0-9.-]+/i.test(text) && !text.includes('{')) {
+      return normalizeFbConfig({ databaseURL: text });
+    }
+
+    // 2. Geçerli JSON ise
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.databaseURL) return normalizeFbConfig(parsed);
+    } catch (e) {}
+
+    // 3. Firebase Console'dan doğrudan kopyalanmış JS nesnesi (const firebaseConfig = { ... })
+    const extract = (key) => {
+      const m = text.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`, 'i'));
+      return m ? m[1].trim() : '';
+    };
+    const dbUrl = extract('databaseURL');
+    if (dbUrl) {
+      return normalizeFbConfig({
+        apiKey: extract('apiKey'),
+        authDomain: extract('authDomain'),
+        databaseURL: dbUrl,
+        projectId: extract('projectId'),
+        storageBucket: extract('storageBucket'),
+        messagingSenderId: extract('messagingSenderId'),
+        appId: extract('appId')
+      });
+    }
+
+    // Son çare: metin içinden firebaseio.com veya firebasedatabase.app URL'sini yakala
+    const urlMatch = text.match(/https?:\/\/[a-z0-9.-]*(?:firebasedatabase\.app|firebaseio\.com)\/?/i);
+    if (urlMatch) {
+      return normalizeFbConfig({ databaseURL: urlMatch[0] });
+    }
+    return null;
+  }
+
+  function normalizeFbConfig(cfg) {
+    const clean = {
+      databaseURL: String(cfg.databaseURL || '').trim().replace(/\/+$/, '')
+    };
+    ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach((k) => {
+      if (cfg[k] && String(cfg[k]).trim()) clean[k] = String(cfg[k]).trim();
+    });
+    return clean;
   }
 
   function encodeConfigToParam(cfg) {
@@ -83,6 +141,7 @@ window.BuzulApp.DB = (function () {
       isConnecting: mode === 'connecting',
       brokerLabel: mode === 'firebase' ? 'Firebase Realtime DB' : mqttBrokerLabel,
       databaseURL: activeConfig ? activeConfig.databaseURL || '' : '',
+      lastError,
       config: activeConfig
     };
   }
@@ -111,6 +170,18 @@ window.BuzulApp.DB = (function () {
     });
   }
 
+  function emitAllRooms(allPlayersObj) {
+    if (!allRoomsListeners.size) return;
+    const snapshot = { ...(allPlayersObj || {}) };
+    allRoomsListeners.forEach((fn) => {
+      try {
+        fn(snapshot);
+      } catch (e) {
+        console.error('All rooms listener error:', e);
+      }
+    });
+  }
+
   // ============== LOCAL FALLBACK ENGINE ==============
 
   function readLocalStore() {
@@ -131,10 +202,24 @@ window.BuzulApp.DB = (function () {
     }
   }
 
+  function flattenRoomsObject(roomsObj) {
+    const merged = {};
+    Object.entries(roomsObj || {}).forEach(([rId, rData]) => {
+      const players = (rData && rData.players) || {};
+      Object.entries(players).forEach(([pid, pData]) => {
+        if (pData && pData.name) {
+          merged[`${rId}__${pid}`] = { ...pData, room: pData.room || rId };
+        }
+      });
+    });
+    return merged;
+  }
+
   function emitLocalRoom(roomId) {
     const store = readLocalStore();
     const roomData = store[roomId] || { players: {} };
     emitRoom(roomId, roomData.players || {});
+    emitAllRooms(flattenRoomsObject(store));
   }
 
   function setupBroadcast() {
@@ -155,7 +240,241 @@ window.BuzulApp.DB = (function () {
     });
   }
 
-  // ============== ZERO-CONFIG CLOUD WSS SYNC ENGINE (MQTT RETAINED) ==============
+  // ============== FIREBASE REALTIME DATABASE ENGINE (SDK + HTTPS REST BACKUP) ==============
+
+  function resolveInitialConfig() {
+    const params = new URLSearchParams(window.location.search);
+    const urlFb = params.get('fb');
+    if (urlFb) {
+      const parsed = decodeConfigFromParam(urlFb);
+      if (parsed && parsed.databaseURL) {
+        try {
+          localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(parsed));
+        } catch (e) {}
+        return normalizeFbConfig(parsed);
+      }
+    }
+
+    const staticCfg = window.BuzulApp.CONFIG.FIREBASE;
+    if (staticCfg && staticCfg.databaseURL) {
+      return normalizeFbConfig(staticCfg);
+    }
+
+    try {
+      const saved = localStorage.getItem(FB_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.databaseURL) return normalizeFbConfig(parsed);
+      }
+    } catch (e) {}
+
+    return null;
+  }
+
+  function detachAllFirebaseRooms() {
+    Object.values(fbRoomRefs).forEach(({ ref, cb }) => {
+      try {
+        ref.off('value', cb);
+      } catch (e) {}
+    });
+    fbRoomRefs = {};
+    if (fbAllRef && fbAllCb) {
+      try {
+        fbAllRef.off('value', fbAllCb);
+      } catch (e) {}
+    }
+    fbAllRef = null;
+    fbAllCb = null;
+    if (fbRestPollTimer) {
+      clearInterval(fbRestPollTimer);
+      fbRestPollTimer = null;
+    }
+  }
+
+  function fbRestFetch(path, method = 'GET', bodyObj = null) {
+    if (!activeConfig || !activeConfig.databaseURL || typeof fetch === 'undefined') {
+      return Promise.resolve(null);
+    }
+    const url = `${activeConfig.databaseURL}/${path.replace(/^\/+/, '')}.json`;
+    const opts = { method };
+    if (bodyObj !== null) {
+      opts.headers = { 'Content-Type': 'application/json' };
+      opts.body = JSON.stringify(bodyObj);
+    }
+    return fetch(url, opts).then(async (res) => {
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status} ${errTxt}`);
+      }
+      return res.json();
+    });
+  }
+
+  function pollFirebaseRestRooms() {
+    if (mode !== 'firebase' || !activeConfig) return;
+    Object.keys(roomListenersMap).forEach((roomId) => {
+      if (!roomListenersMap[roomId] || !roomListenersMap[roomId].size) return;
+      fbRestFetch(`rooms/${roomId}/players`)
+        .then((val) => {
+          if (val && typeof val === 'object') emitRoom(roomId, val);
+          else if (val === null) emitRoom(roomId, {});
+        })
+        .catch(() => {});
+    });
+    if (allRoomsListeners.size) {
+      fbRestFetch('rooms')
+        .then((val) => {
+          emitAllRooms(flattenRoomsObject(val || {}));
+        })
+        .catch(() => {});
+    }
+  }
+
+  function attachFirebaseRoom(roomId) {
+    if (mode !== 'firebase') return;
+    // Always do an immediate HTTPS REST fetch so data renders instantly even if WebSocket is slow
+    fbRestFetch(`rooms/${roomId}/players`)
+      .then((val) => emitRoom(roomId, val || {}))
+      .catch(() => {});
+
+    if (!fbDb || fbRoomRefs[roomId]) return;
+    const ref = fbDb.ref('rooms/' + roomId + '/players');
+    const cb = (snapshot) => {
+      const val = snapshot.val() || {};
+      lastError = '';
+      emitRoom(roomId, val);
+    };
+    fbRoomRefs[roomId] = { ref, cb };
+    ref.on('value', cb, (err) => {
+      console.warn('Firebase SDK dinleme uyarısı:', err);
+      lastError = err && err.code === 'PERMISSION_DENIED'
+        ? 'Firebase yazma/okuma izni kapalı (Rules sekmesinden .read ve .write true yapın).'
+        : (err && err.message) || 'Firebase bağlantı hatası';
+      notifyStatus();
+    });
+  }
+
+  function attachFirebaseAllRooms() {
+    if (mode !== 'firebase') return;
+    fbRestFetch('rooms')
+      .then((val) => emitAllRooms(flattenRoomsObject(val || {})))
+      .catch(() => {});
+
+    if (!fbDb || fbAllRef) return;
+    fbAllRef = fbDb.ref('rooms');
+    fbAllCb = (snapshot) => {
+      emitAllRooms(flattenRoomsObject(snapshot.val() || {}));
+    };
+    fbAllRef.on('value', fbAllCb, () => {});
+  }
+
+  function connectFirebase(rawCfg) {
+    const normalized = parseFirebaseInput(rawCfg);
+    if (!normalized || !normalized.databaseURL) {
+      return { ok: false, reason: 'Geçerli bir Firebase Realtime Database URL bulunamadı.' };
+    }
+
+    try {
+      teardownCloudMqtt();
+      detachAllFirebaseRooms();
+      if (fbApp) {
+        try {
+          fbApp.delete();
+        } catch (e) {}
+        fbApp = null;
+        fbDb = null;
+      }
+
+      activeConfig = normalized;
+      lastError = '';
+
+      if (typeof window.firebase !== 'undefined' && window.firebase.database) {
+        const appName = 'buzul_' + Date.now();
+        fbApp = window.firebase.initializeApp(normalized, appName);
+        fbDb = fbApp.database();
+      }
+
+      mode = 'firebase';
+
+      try {
+        localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(normalized));
+      } catch (e) {}
+
+      notifyStatus();
+      Object.keys(roomListenersMap).forEach((roomId) => attachFirebaseRoom(roomId));
+      if (allRoomsListeners.size) attachFirebaseAllRooms();
+
+      // Safety-net HTTPS REST poll every 4s in case WebSocket port is throttled on school Wi-Fi
+      fbRestPollTimer = setInterval(pollFirebaseRestRooms, 4000);
+      return { ok: true, config: normalized };
+    } catch (err) {
+      console.error('Firebase bağlantı hatası:', err);
+      lastError = err.message || 'Firebase bağlantısı başarısız.';
+      notifyStatus();
+      return { ok: false, reason: lastError };
+    }
+  }
+
+  /**
+   * Firebase okuma ve yazma izinlerini gerçek zamanlı test eder!
+   */
+  function testFirebaseConnection(rawCfg) {
+    const normalized = parseFirebaseInput(rawCfg || activeConfig);
+    if (!normalized || !normalized.databaseURL) {
+      return Promise.resolve({ ok: false, reason: 'Geçerli bir Firebase databaseURL girilmedi.' });
+    }
+    const testPath = `${normalized.databaseURL}/rooms/_ping.json`;
+    const payload = { ok: true, ts: Date.now() };
+    return fetch(testPath, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          if (res.status === 401 || res.status === 403 || txt.includes('Permission denied')) {
+            return {
+              ok: false,
+              reason: 'Firebase izin hatası (Permission Denied)! Firebase Console → Realtime Database → Rules sekmesinde ".read": true ve ".write": true yapıp Publish butonuna basın.'
+            };
+          }
+          if (res.status === 404) {
+            return {
+              ok: false,
+              reason: 'Veritabanı URL bulunamadı (404). Firebase Console → Realtime Database ekranındaki URL\'yi tam kopyaladığınızdan emin olun.'
+            };
+          }
+          return { ok: false, reason: `Firebase hatası (HTTP ${res.status}): ${txt.slice(0, 120)}` };
+        }
+        return { ok: true };
+      })
+      .catch(() => ({
+        ok: false,
+        reason: 'Firebase sunucusuna erişilemedi. İnternet bağlantınızı ve URL adresini kontrol edin.'
+      }));
+  }
+
+  function disconnectFirebase(clearSaved = true) {
+    detachAllFirebaseRooms();
+    if (fbApp) {
+      try {
+        fbApp.delete();
+      } catch (e) {}
+      fbApp = null;
+      fbDb = null;
+    }
+    activeConfig = null;
+    lastError = '';
+    if (clearSaved) {
+      try {
+        localStorage.removeItem(FB_STORAGE_KEY);
+      } catch (e) {}
+    }
+    connectCloudMqtt(0);
+  }
+
+  // ============== ZERO-CONFIG CLOUD WSS FALLBACK (WHEN FIREBASE NOT SET) ==============
 
   function ensureCloudRoomBucket(roomId) {
     if (!cloudRooms[roomId]) {
@@ -186,7 +505,6 @@ window.BuzulApp.DB = (function () {
 
   function flushPendingCloudPublishes() {
     if (!mqttClient || !mqttConnected) return;
-    // Re-publish any active local player state on reconnect/failover
     myPublishedTopics.forEach((payloadStr, topic) => {
       if (!pendingCloudPublishes.has(topic)) {
         mqttClient.publish(topic, payloadStr, { qos: 1, retain: true });
@@ -222,7 +540,6 @@ window.BuzulApp.DB = (function () {
     }
 
     if (brokerIdx >= CLOUD_BROKERS.length) {
-      // All cloud brokers unreachable (likely offline) -> fallback to local mode cleanly
       teardownCloudMqtt();
       mode = 'local';
       notifyStatus();
@@ -231,7 +548,6 @@ window.BuzulApp.DB = (function () {
     }
 
     teardownCloudMqtt();
-    mqttBrokerIndex = brokerIdx;
     const broker = CLOUD_BROKERS[brokerIdx];
     mode = 'connecting';
     notifyStatus();
@@ -250,10 +566,8 @@ window.BuzulApp.DB = (function () {
       return;
     }
 
-    // Failover timer if this broker port is blocked by firewall
     mqttConnectTimer = setTimeout(() => {
       if (!mqttConnected && mode !== 'firebase') {
-        console.warn(`${broker.label} yanıt vermedi, yedek bulut sunucusuna geçiliyor...`);
         connectCloudMqtt(brokerIdx + 1);
       }
     }, 4800);
@@ -272,19 +586,18 @@ window.BuzulApp.DB = (function () {
       mode = 'cloud-mqtt';
       notifyStatus();
 
-      // Subscribe to all active rooms
       subscribedCloudRooms.forEach((roomId) => {
         mqttClient.subscribe(`${CLOUD_PREFIX}/rooms/${roomId}/#`, { qos: 1 });
       });
-
-      // Flush any player updates queued while connecting
+      if (allRoomsListeners.size) {
+        mqttClient.subscribe(`${CLOUD_PREFIX}/rooms/#`, { qos: 1 });
+      }
       flushPendingCloudPublishes();
     });
 
     mqttClient.on('message', (topic, messageBuf) => {
       if (mode === 'firebase') return;
       const parts = topic.split('/');
-      // Format: buzul_kasifi_2026_v2 / rooms / <roomId> / players|meta / <id>
       if (parts.length < 5 || parts[0] !== CLOUD_PREFIX || parts[1] !== 'rooms') return;
       const roomId = parts[2];
       const kind = parts[3];
@@ -300,11 +613,10 @@ window.BuzulApp.DB = (function () {
           if (resetAt > bucket.resetAt) {
             bucket.resetAt = resetAt;
             Object.keys(bucket.players).forEach((pid) => {
-              if ((bucket.players[pid].updatedAt || 0) < resetAt) {
-                delete bucket.players[pid];
-              }
+              if ((bucket.players[pid].updatedAt || 0) < resetAt) delete bucket.players[pid];
             });
             emitRoom(roomId, bucket.players);
+            emitAllRooms(flattenRoomsObject(cloudRooms));
           }
         } catch (e) {}
         return;
@@ -315,6 +627,7 @@ window.BuzulApp.DB = (function () {
           if (bucket.players[key]) {
             delete bucket.players[key];
             emitRoom(roomId, bucket.players);
+            emitAllRooms(flattenRoomsObject(cloudRooms));
           }
           return;
         }
@@ -322,11 +635,11 @@ window.BuzulApp.DB = (function () {
           const playerData = JSON.parse(raw);
           if (!playerData || !playerData.name) return;
           if ((playerData.updatedAt || 0) < bucket.resetAt) return;
-          // Keep newer update if timestamps exist
           const prev = bucket.players[key];
           if (prev && (prev.updatedAt || 0) > (playerData.updatedAt || 0)) return;
           bucket.players[key] = playerData;
           emitRoom(roomId, bucket.players);
+          emitAllRooms(flattenRoomsObject(cloudRooms));
         } catch (e) {}
       }
     });
@@ -338,123 +651,6 @@ window.BuzulApp.DB = (function () {
     });
   }
 
-  // ============== FIREBASE REALTIME DATABASE ENGINE ==============
-
-  function resolveInitialConfig() {
-    const params = new URLSearchParams(window.location.search);
-    const urlFb = params.get('fb');
-    if (urlFb) {
-      const parsed = decodeConfigFromParam(urlFb);
-      if (parsed && parsed.databaseURL) {
-        try {
-          localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(parsed));
-        } catch (e) {}
-        return parsed;
-      }
-    }
-
-    try {
-      const saved = localStorage.getItem(FB_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.databaseURL) return parsed;
-      }
-    } catch (e) {}
-
-    const staticCfg = window.BuzulApp.CONFIG.FIREBASE;
-    if (staticCfg && staticCfg.databaseURL) {
-      return staticCfg;
-    }
-    return null;
-  }
-
-  function detachAllFirebaseRooms() {
-    Object.values(fbRoomRefs).forEach(({ ref, cb }) => {
-      try {
-        ref.off('value', cb);
-      } catch (e) {}
-    });
-    fbRoomRefs = {};
-  }
-
-  function attachFirebaseRoom(roomId) {
-    if (!fbDb || fbRoomRefs[roomId]) return;
-    const ref = fbDb.ref('rooms/' + roomId + '/players');
-    const cb = (snapshot) => {
-      const val = snapshot.val() || {};
-      emitRoom(roomId, val);
-    };
-    fbRoomRefs[roomId] = { ref, cb };
-    ref.on('value', cb, (err) => {
-      console.warn('Firebase dinleme hatası, otomatik bulut ağına geçiliyor:', err);
-      disconnectFirebase(false);
-    });
-  }
-
-  function connectFirebase(cfg) {
-    if (!cfg || !cfg.databaseURL) {
-      return { ok: false, reason: 'Geçerli bir Firebase databaseURL girilmedi.' };
-    }
-    if (typeof window.firebase === 'undefined' || !window.firebase.database) {
-      return { ok: false, reason: 'Firebase SDK yüklenemedi (internet bağlantısı yok).' };
-    }
-
-    try {
-      teardownCloudMqtt();
-      detachAllFirebaseRooms();
-      if (fbApp) {
-        try {
-          fbApp.delete();
-        } catch (e) {}
-        fbApp = null;
-        fbDb = null;
-      }
-
-      const appName = 'buzul_' + Date.now();
-      const normalized = {
-        databaseURL: cfg.databaseURL.trim().replace(/\/+$/, ''),
-        apiKey: cfg.apiKey || 'demo-key',
-        projectId: cfg.projectId || 'buzul-kasifi',
-        authDomain: cfg.authDomain || ''
-      };
-
-      fbApp = window.firebase.initializeApp(normalized, appName);
-      fbDb = fbApp.database();
-      activeConfig = normalized;
-      mode = 'firebase';
-
-      try {
-        localStorage.setItem(FB_STORAGE_KEY, JSON.stringify(normalized));
-      } catch (e) {}
-
-      notifyStatus();
-      Object.keys(roomListenersMap).forEach((roomId) => attachFirebaseRoom(roomId));
-      return { ok: true };
-    } catch (err) {
-      console.error('Firebase bağlantı hatası:', err);
-      connectCloudMqtt(0);
-      return { ok: false, reason: err.message || 'Firebase bağlantısı başarısız.' };
-    }
-  }
-
-  function disconnectFirebase(clearSaved = true) {
-    detachAllFirebaseRooms();
-    if (fbApp) {
-      try {
-        fbApp.delete();
-      } catch (e) {}
-      fbApp = null;
-      fbDb = null;
-    }
-    activeConfig = null;
-    if (clearSaved) {
-      try {
-        localStorage.removeItem(FB_STORAGE_KEY);
-      } catch (e) {}
-    }
-    connectCloudMqtt(0);
-  }
-
   // ============== PUBLIC ROOM API ==============
 
   function init() {
@@ -464,7 +660,6 @@ window.BuzulApp.DB = (function () {
       const res = connectFirebase(cfg);
       if (!res.ok) connectCloudMqtt(0);
     } else {
-      // Zero-config automatic cross-network cloud sync!
       connectCloudMqtt(0);
     }
   }
@@ -499,6 +694,23 @@ window.BuzulApp.DB = (function () {
     };
   }
 
+  function subscribeAllRooms(listener) {
+    allRoomsListeners.add(listener);
+    if (mode === 'firebase') {
+      attachFirebaseAllRooms();
+    } else if (mode === 'cloud-mqtt' || mode === 'connecting') {
+      if (mqttClient && mqttConnected) {
+        mqttClient.subscribe(`${CLOUD_PREFIX}/rooms/#`, { qos: 1 });
+      }
+      listener(flattenRoomsObject(cloudRooms));
+    } else {
+      listener(flattenRoomsObject(readLocalStore()));
+    }
+    return () => {
+      allRoomsListeners.delete(listener);
+    };
+  }
+
   function upsertPlayer(roomId, playerId, payload) {
     const cleanRoom = sanitizeRoomId(roomId);
     const cleanId = sanitizePlayerId(playerId);
@@ -509,13 +721,25 @@ window.BuzulApp.DB = (function () {
       updatedAt: Date.now()
     };
 
-    if (mode === 'firebase' && fbDb) {
-      return fbDb
-        .ref('rooms/' + cleanRoom + '/players/' + cleanId)
-        .update(data)
-        .catch((err) => {
-          console.warn('Firebase yazma hatası:', err);
-        });
+    if (mode === 'firebase') {
+      // Write via BOTH SDK and REST fallback so strict networks never drop an update!
+      const promises = [];
+      if (fbDb) {
+        promises.push(
+          fbDb
+            .ref('rooms/' + cleanRoom + '/players/' + cleanId)
+            .update(data)
+            .catch(() => {})
+        );
+      }
+      promises.push(
+        fbRestFetch(`rooms/${cleanRoom}/players/${cleanId}`, 'PATCH', data)
+          .then(() => pollFirebaseRestRooms())
+          .catch((err) => {
+            console.warn('Firebase REST yazma hatası:', err);
+          })
+      );
+      return Promise.all(promises);
     }
 
     if (mode === 'cloud-mqtt' || mode === 'connecting') {
@@ -525,12 +749,12 @@ window.BuzulApp.DB = (function () {
         ...data
       };
       emitRoom(cleanRoom, bucket.players);
+      emitAllRooms(flattenRoomsObject(cloudRooms));
       const topic = `${CLOUD_PREFIX}/rooms/${cleanRoom}/players/${cleanId}`;
       publishCloud(topic, JSON.stringify(bucket.players[cleanId]));
       return Promise.resolve();
     }
 
-    // Local fallback
     const store = readLocalStore();
     if (!store[cleanRoom]) store[cleanRoom] = { players: {} };
     store[cleanRoom].players[cleanId] = {
@@ -546,8 +770,14 @@ window.BuzulApp.DB = (function () {
     const cleanRoom = sanitizeRoomId(roomId);
     stopDemoSimulation();
 
-    if (mode === 'firebase' && fbDb) {
-      return fbDb.ref('rooms/' + cleanRoom).remove();
+    if (mode === 'firebase') {
+      const promises = [];
+      if (fbDb) promises.push(fbDb.ref('rooms/' + cleanRoom).remove().catch(() => {}));
+      promises.push(fbRestFetch(`rooms/${cleanRoom}`, 'DELETE').catch(() => {}));
+      return Promise.all(promises).then(() => {
+        emitRoom(cleanRoom, {});
+        pollFirebaseRestRooms();
+      });
     }
 
     if (mode === 'cloud-mqtt' || mode === 'connecting') {
@@ -557,7 +787,6 @@ window.BuzulApp.DB = (function () {
       Array.from(myPublishedTopics.keys()).forEach((t) => {
         if (t.startsWith(roomPrefix)) myPublishedTopics.delete(t);
       });
-      // Clear retained message for every known player in this room
       Object.keys(bucket.players).forEach((pid) => {
         publishCloud(`${roomPrefix}${pid}`, '', false);
       });
@@ -565,6 +794,7 @@ window.BuzulApp.DB = (function () {
       bucket.resetAt = now;
       publishCloud(`${CLOUD_PREFIX}/rooms/${cleanRoom}/meta/reset`, JSON.stringify({ resetAt: now }), false);
       emitRoom(cleanRoom, {});
+      emitAllRooms(flattenRoomsObject(cloudRooms));
       return Promise.resolve();
     }
 
@@ -612,18 +842,10 @@ window.BuzulApp.DB = (function () {
 
     return list.map((p, idx) => {
       const badges = [];
-      if (p.status === 'finished' && (p.fellCount || 0) === 0) {
-        badges.push('flawless');
-      }
-      if (top3FastIds.has(p.id)) {
-        badges.push('lightning');
-      }
-      if (bestStreak >= 3 && (p.maxStreak || 0) === bestStreak) {
-        badges.push('comboMaster');
-      }
-      if (p.status === 'finished' && (p.fellCount || 0) >= 1) {
-        badges.push('sharkTamer');
-      }
+      if (p.status === 'finished' && (p.fellCount || 0) === 0) badges.push('flawless');
+      if (top3FastIds.has(p.id)) badges.push('lightning');
+      if (bestStreak >= 3 && (p.maxStreak || 0) === bestStreak) badges.push('comboMaster');
+      if (p.status === 'finished' && (p.fellCount || 0) >= 1) badges.push('sharkTamer');
       return {
         ...p,
         rank: idx + 1,
@@ -702,9 +924,7 @@ window.BuzulApp.DB = (function () {
           bot.missedTypes[t] = (bot.missedTypes[t] || 0) + 1;
           bot.lastEvent = 'splash';
           bot.elapsedMs = Date.now() - bot.startedAt;
-          if (bot.lives === 0) {
-            bot.status = 'eliminated';
-          }
+          if (bot.lives === 0) bot.status = 'eliminated';
         }
         upsertPlayer(cleanRoom, bot.id, bot);
       });
@@ -715,11 +935,14 @@ window.BuzulApp.DB = (function () {
   return {
     init,
     sanitizeRoomId,
+    parseFirebaseInput,
     connectFirebase,
+    testFirebaseConnection,
     disconnectFirebase,
     getStatus,
     onStatusChange,
     subscribeRoom,
+    subscribeAllRooms,
     upsertPlayer,
     resetRoom,
     buildShareLink,
