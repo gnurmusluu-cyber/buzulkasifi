@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Buzul Kâşifi: Veri Türleri Macerası</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐧</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Firebase Realtime Database SDK (Compat v10 - sıfır derleme ile tüm ağlarda canlı senkronizasyon) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
+</head>
+<body>
+  <!-- ================= 2.5D PARALLAX ARCTIC BACKDROP ================= -->
+  <div class="arctic-backdrop" aria-hidden="true">
+    <!-- Starfield -->
+    <div class="stars-layer"></div>
+
+    <!-- Animated Aurora Borealis (Kuzey Işıkları) -->
+    <svg class="aurora-svg parallax-slow" viewBox="0 0 1440 420" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="auroraGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#00f5d4" stop-opacity="0" />
+          <stop offset="28%" stop-color="#00f5d4" stop-opacity="0.55" />
+          <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.65" />
+          <stop offset="82%" stop-color="#a855f7" stop-opacity="0.5" />
+          <stop offset="100%" stop-color="#ec4899" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="auroraGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#34d399" stop-opacity="0" />
+          <stop offset="35%" stop-color="#22d3ee" stop-opacity="0.45" />
+          <stop offset="70%" stop-color="#818cf8" stop-opacity="0.5" />
+          <stop offset="100%" stop-color="#34d399" stop-opacity="0" />
+        </linearGradient>
+        <filter id="auroraBlur">
+          <feGaussianBlur stdDeviation="16" />
+        </filter>
+      </defs>
+      <path class="aurora-ribbon ribbon-1" d="M-80,190 C220,40 480,290 820,120 C1100,-10 1320,210 1540,90 L1540,260 C1280,320 1050,150 780,270 C470,380 210,180 -80,290 Z" fill="url(#auroraGrad1)" filter="url(#auroraBlur)" />
+      <path class="aurora-ribbon ribbon-2" d="M-60,110 C280,230 560,20 920,170 C1180,270 1340,70 1520,160 L1520,290 C1290,200 1080,350 840,240 C520,110 260,310 -60,210 Z" fill="url(#auroraGrad2)" filter="url(#auroraBlur)" />
+    </svg>
+
+    <!-- Distant Snowy Mountains (Parallax Layer 1) -->
+    <svg class="mountains-far parallax-mid" viewBox="0 0 1440 340" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="mtnFar" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#255485" />
+          <stop offset="100%" stop-color="#0d2542" />
+        </linearGradient>
+      </defs>
+      <path d="M0,340 L0,210 L150,95 L290,195 L470,65 L670,215 L850,90 L1030,195 L1220,55 L1440,185 L1440,340 Z" fill="url(#mtnFar)" opacity="0.88" />
+      <!-- Snow caps -->
+      <path d="M150,95 L108,128 L138,120 L152,135 L172,118 L192,126 Z" fill="#e0f2fe" opacity="0.7" />
+      <path d="M470,65 L418,108 L452,98 L475,116 L496,95 L522,107 Z" fill="#e0f2fe" opacity="0.75" />
+      <path d="M850,90 L806,125 L836,118 L856,133 L878,116 L900,124 Z" fill="#e0f2fe" opacity="0.65" />
+      <path d="M1220,55 L1164,100 L1202,92 L1225,112 L1250,90 L1278,102 Z" fill="#e0f2fe" opacity="0.8" />
+    </svg>
+
+    <!-- Midground Peaks & Glowing Glacier Castle / Igloo on Far Shore (Parallax Layer 2) -->
+    <svg class="mountains-near parallax-fast" viewBox="0 0 1440 340" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="mtnNear" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#1b436e" />
+          <stop offset="100%" stop-color="#091a33" />
+        </linearGradient>
+        <radialGradient id="castleGlow" cx="50%" cy="55%" r="55%">
+          <stop offset="0%" stop-color="#fde047" stop-opacity="0.65" />
+          <stop offset="55%" stop-color="#fb923c" stop-opacity="0.22" />
+          <stop offset="100%" stop-color="#fb923c" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <path d="M0,340 L0,255 L190,155 L360,245 L560,165 L750,255 L970,185 L1160,220 L1320,160 L1440,210 L1440,340 Z" fill="url(#mtnNear)" />
+      <!-- Far Shore Snow Bank -->
+      <path d="M1080,252 Q1245,212 1440,244 L1440,340 L1030,340 Z" fill="#dbeafe" opacity="0.92" />
+      <!-- Warm Glacier Castle & Igloo -->
+      <g class="glacier-castle-art" transform="translate(1165, 132)">
+        <ellipse cx="95" cy="95" rx="115" ry="70" fill="url(#castleGlow)" />
+        <!-- Ice Castle Towers -->
+        <rect x="44" y="42" width="24" height="62" rx="4" fill="#bae6fd" stroke="#38bdf8" stroke-width="2" />
+        <polygon points="40,44 56,14 72,44" fill="#0284c7" />
+        <rect x="122" y="36" width="26" height="68" rx="4" fill="#bae6fd" stroke="#38bdf8" stroke-width="2" />
+        <polygon points="118,38 135,6 152,38" fill="#0284c7" />
+        <!-- Waving Flag -->
+        <line x1="135" y1="6" x2="135" y2="-14" stroke="#f8fafc" stroke-width="2.5" />
+        <polygon points="135,-14 162,-7 135,0" fill="#f43f5e" />
+        <!-- Cozy Main Igloo Dome -->
+        <path d="M52,106 C52,48 138,48 138,106 Z" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="2.5" />
+        <!-- Warm Glowing Arched Door & Windows -->
+        <path class="warm-window" d="M82,106 L82,80 C82,68 108,68 108,80 L108,106 Z" fill="#facc15" stroke="#d97706" stroke-width="2" />
+        <rect class="warm-window" x="51" y="58" width="10" height="14" rx="5" fill="#fef08a" />
+        <rect class="warm-window" x="130" y="54" width="10" height="15" rx="5" fill="#fef08a" />
+        <!-- Warm snow reflection -->
+        <ellipse cx="95" cy="112" rx="42" ry="9" fill="#fde047" opacity="0.4" />
+      </g>
+    </svg>
+
+    <!-- Shimmering Frozen Lake Surface -->
+    <div class="lake-water-surface">
+      <div class="water-shimmer shimmer-1"></div>
+      <div class="water-shimmer shimmer-2"></div>
+      <div class="water-shimmer shimmer-3"></div>
+    </div>
+  </div>
+
+  <!-- Snowfall & Celebration Canvases -->
+  <canvas id="snow-canvas" aria-hidden="true"></canvas>
+  <canvas id="celebration-canvas" aria-hidden="true"></canvas>
+
+  <!-- ================= TOP UTILITY BAR ================= -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-logo">🐧</span>
+      <div>
+        <h1>Buzul Kâşifi</h1>
+        <span class="brand-sub">Veri Türleri Macerası • 9. Sınıf</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="topbar-cloud-pill" class="topbar-pill local">❄️ Yerel Mod</span>
+      <button id="btn-open-teacher" type="button" class="topbar-btn teacher-btn">👩‍🏫 Öğretmen Paneli</button>
+      <button id="btn-sound-toggle" type="button" class="topbar-btn sound-btn">🔊 Ses Açık</button>
+    </div>
+  </header>
+
+  <!-- ================= MAIN APP CONTAINER ================= -->
+  <main class="app-shell">
+
+    <!-- ================ SCREEN 1: LOBBY & PENGUIN STUDIO ================ -->
+    <section id="screen-lobby" class="screen-section lobby-grid">
+      <!-- Left: Penguin Customization Studio -->
+      <div class="glass-card studio-card">
+        <div class="card-header-row">
+          <div>
+            <h2>🎨 Penguen Karakter Stüdyosu</h2>
+            <p class="card-sub">Kendi kâşif penguenini tasarla, liderlik tablosunda parılda!</p>
+          </div>
+          <button id="btn-randomize-penguin" type="button" class="secondary-btn">🎲 Rastgele Tasarla</button>
+        </div>
+
+        <div class="studio-layout">
+          <!-- Live Animated Penguin Pedestal -->
+          <div class="studio-stage">
+            <div class="studio-aurora-ring"></div>
+            <div id="studio-penguin-preview" class="studio-penguin-preview"></div>
+            <div class="studio-ice-pedestal"></div>
+            <span class="studio-live-tag">✨ Canlı Önizleme</span>
+          </div>
+
+          <!-- Customization Controls -->
+          <div class="studio-controls">
+            <div class="studio-group">
+              <label>🎨 Tüy Rengi</label>
+              <div id="studio-colors" class="swatch-row"></div>
+            </div>
+            <div class="studio-group">
+              <label>🎩 Başlık / Şapka</label>
+              <div id="studio-hats" class="chip-grid"></div>
+            </div>
+            <div class="studio-group">
+              <label>🕶️ Gözlük / Yüz</label>
+              <div id="studio-glasses" class="chip-grid"></div>
+            </div>
+            <div class="studio-group">
+              <label>🧣 Boyun / Aksesuar</label>
+              <div id="studio-accessories" class="chip-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Nickname, Class Room & Launch -->
+      <div class="glass-card join-card">
+        <h2>🧊 Maceraya Katıl</h2>
+        <p class="card-sub">Üyelik gerekmez! Takma adını yaz, sınıfını seç ve artan zorluklu 3 seviyeyi (30 soruyu) geçerek Buzul Kalesine ulaş.</p>
+
+        <div class="form-group">
+          <label for="nickname-input">Takma Adın (Liderlik Tablosu)</label>
+          <input id="nickname-input" type="text" maxlength="18" placeholder="Örn: KutupYıldızı, Ali9A..." autocomplete="off" />
+        </div>
+
+        <div class="form-group">
+          <label>Sınıf Şubesi Seç</label>
+          <div id="lobby-room-pills" class="room-pills"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="custom-room-input">veya Özel Oda Kodu (İsteğe Bağlı)</label>
+          <input id="custom-room-input" type="text" maxlength="20" placeholder="Örn: BILISIM2026" autocomplete="off" />
+        </div>
+
+        <div id="lobby-error" class="form-error" role="alert"></div>
+
+        <button id="btn-start-game" type="button" class="primary-cta">
+          <span>🚀 Buz Gölüne Atla!</span>
+        </button>
+
+        <button id="btn-open-guide" type="button" class="ghost-btn">
+          📚 6 Veri Türü Hızlı Hatırlatma
+        </button>
+
+        <div class="lobby-highlights">
+          <div class="hl-item"><span>❤️</span><div><strong>3 Can Hakkı</strong><small>Her yanlış adımda veya süre dolduğunda 1 can gider; 3 can bitince oyun biter!</small></div></div>
+          <div class="hl-item"><span>🏔️</span><div><strong>3 Seviye × 10 Soru (30 Adım)</strong><small>Sv.1 Isınma → Sv.2 Eriyen Buz (15 sn) → Sv.3 Kayan 5 Buzul (10 sn)!</small></div></div>
+          <div class="hl-item"><span>⚡</span><div><strong>Kombo &amp; 2 Özel Güç</strong><small>3 seri x2, 5 seri x3 • Buz Radarı &amp; Buzul Kalkanı her seviyede yenilenir!</small></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================ SCREEN 2: ACTIVE 2.5D GAMEPLAY ================ -->
+    <section id="screen-game" class="screen-section hidden">
+      <!-- Top HUD Strip -->
+      <div class="game-hud glass-card">
+        <div class="hud-left">
+          <button id="btn-exit-to-lobby" type="button" class="hud-back-btn" title="Stüdyoya Dön">←</button>
+          <span id="hud-room-badge" class="hud-room">9-A</span>
+          <span id="hud-level-badge" class="hud-level-pill lvl-1">❄️ Seviye 1/3</span>
+          <strong id="hud-player-name" class="hud-name">Kâşif</strong>
+          <div id="hud-lives-box" class="hud-lives-box" aria-label="3 Can Hakkı">
+            <span class="lives-label">CAN <strong id="hud-lives-count">3/3</strong></span>
+            <div id="hud-lives" class="hud-lives"></div>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="hud-stat">
+            <small>SEVİYE SORUSU</small>
+            <strong id="hud-step">1 / 10</strong>
+          </div>
+          <div class="hud-stat">
+            <small>PUAN</small>
+            <strong id="hud-score">0</strong>
+          </div>
+          <div class="hud-stat">
+            <small>KOMBO</small>
+            <span id="hud-combo" class="hud-combo-badge">0 Seri</span>
+          </div>
+          <div class="hud-stat">
+            <small>SÜRE</small>
+            <strong id="hud-timer">00:00</strong>
+          </div>
+        </div>
+
+        <div class="hud-powerups">
+          <button id="btn-power-radar" type="button" class="power-btn radar" title="Yanlış buz adacıklarından ikisini çatlatarak eler (her seviyede 1 kullanım)">
+            <span>📡</span>
+            <div><strong>Buz Radarı</strong><small>50:50</small></div>
+          </button>
+          <button id="btn-power-shield" type="button" class="power-btn shield" title="Bir sonraki yanlış adımda suya düşmeyi ve can kaybını engeller (her seviyede 1 kullanım)">
+            <span>🛡️</span>
+            <div><strong>Buzul Kalkanı</strong><small>Koruma</small></div>
+          </button>
+        </div>
+      </div>
+
+      <!-- 10-Step Per-Level Lake Path Overview -->
+      <div class="lake-overview-card">
+        <div class="lake-overview-labels">
+          <span id="lake-zone-start">🚩 Seviye 1: Durgun Kıyı</span>
+          <span id="level-challenge-pill" class="lake-mid-hint">🧊 Temel Veri Türleri • Süresiz Isınma</span>
+          <span id="lake-zone-end">🌬️ Seviye 2 Kapısı</span>
+        </div>
+        <div id="lake-path-track" class="lake-path-track"></div>
+      </div>
+
+      <!-- Question Prompt Floating Card + Melting Ice Timer -->
+      <div class="question-banner glass-card">
+        <div class="q-top-meta">
+          <span id="question-step-pill" class="q-step-pill">SEVİYE 1 • SORU 1 / 10</span>
+          <span id="question-global-pill" class="q-global-pill">Toplam: 1 / 30</span>
+        </div>
+        <div class="q-main-area">
+          <p class="q-instruction">Aşağıdaki veri hangi <strong>Veri Türüne</strong> aittir? Doğru buz adacığına zıpla!</p>
+          <div id="question-value" class="q-value">"10654876542"</div>
+          <div id="question-context" class="q-context">T.C. Kimlik Numarası</div>
+        </div>
+        <!-- Melting Ice Countdown Bar (Active in Level 2: 15s & Level 3: 10s) -->
+        <div id="melting-timer-wrap" class="melting-timer-wrap hidden">
+          <div class="melting-timer-header">
+            <span id="melting-timer-label">⏱️ Altındaki Buz Eriyor!</span>
+            <strong id="melting-timer-text">15 sn</strong>
+          </div>
+          <div class="melting-timer-track">
+            <div id="melting-timer-fill" class="melting-timer-fill" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 2.5D Frozen Lake Stage -->
+      <div id="interactive-lake-stage" class="interactive-lake-stage">
+        <!-- Living Underwater Ecosystem Canvas (Clear Arctic Water, Swimming Fish, Prowling Sharks, Light Rays & Ripples) -->
+        <canvas id="underwater-lake-canvas" class="underwater-lake-canvas" aria-hidden="true"></canvas>
+
+        <!-- Distant Frozen Horizon & Lake Shore Strip inside Stage -->
+        <div class="stage-horizon-strip" aria-hidden="true">
+          <div id="stage-lives-banner" class="stage-lives-banner">❤️❤️❤️ <span>3 Can</span></div>
+          <div class="horizon-castle-mini">🏰 Buzul Kalesi</div>
+        </div>
+
+        <!-- Damage Flash Vignette when losing 1 Life -->
+        <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+
+        <!-- Animated Surface Wave Sheen -->
+        <div class="stage-water-waves" aria-hidden="true">
+          <div class="lake-wave-line w1"></div>
+          <div class="lake-wave-line w2"></div>
+          <div class="lake-wave-line w3"></div>
+        </div>
+
+        <!-- FX Layer (Ice Crystals, Water Splash Crown, Footprints, Floating +100 Text) -->
+        <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+        <!-- Dramatic Shark Attack Arena (Hidden until wrong step!) -->
+        <div id="shark-arena" class="shark-arena" aria-hidden="true">
+          <div class="water-vortex"></div>
+          <div class="water-vortex-inner"></div>
+          <div class="underwater-shadow shadow-a"></div>
+          <div class="underwater-shadow shadow-b"></div>
+          <div class="shark-orbit orbit-1">
+            <svg class="shark-fin-svg" viewBox="0 0 70 55">
+              <path d="M8,46 C15,16 36,3 58,6 C47,22 49,36 60,46 Z" fill="#1e293b" stroke="#0f172a" stroke-width="2.2" />
+              <path d="M18,44 C24,26 36,14 48,11" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round" opacity="0.6" />
+              <path d="M2,47 Q35,53 66,47" fill="none" stroke="#e0f2fe" stroke-width="4" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="shark-orbit orbit-2">
+            <svg class="shark-fin-svg" viewBox="0 0 70 55">
+              <path d="M8,46 C15,16 36,3 58,6 C47,22 49,36 60,46 Z" fill="#334155" stroke="#0f172a" stroke-width="2.2" />
+              <path d="M18,44 C24,26 36,14 48,11" fill="none" stroke="#64748b" stroke-width="2.5" stroke-linecap="round" opacity="0.6" />
+              <path d="M2,47 Q35,53 66,47" fill="none" stroke="#e0f2fe" stroke-width="4" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="shark-orbit orbit-3">
+            <svg class="shark-fin-svg" viewBox="0 0 70 55">
+              <path d="M8,46 C15,16 36,3 58,6 C47,22 49,36 60,46 Z" fill="#0f172a" stroke="#020617" stroke-width="2.2" />
+              <path d="M18,44 C24,26 36,14 48,11" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round" opacity="0.6" />
+              <path d="M2,47 Q35,53 66,47" fill="none" stroke="#e0f2fe" stroke-width="4" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- 4 Interactive Floating 2.5D Icebergs -->
+        <div id="ice-floes-grid" class="ice-floes-grid"></div>
+
+        <!-- Hero Penguin walking & standing on its Floating Safe Ice Raft -->
+        <div class="hero-dock">
+          <div id="hero-penguin-wrap" class="hero-penguin-wrap">
+            <div id="hero-penguin-slot" class="hero-penguin-slot"></div>
+            <!-- Animated Water Collar visible when Penguin falls into the Lake -->
+            <div class="water-submerge-collar" aria-hidden="true">
+              <svg viewBox="0 0 180 60" preserveAspectRatio="none">
+                <path class="submerge-wave-back" d="M0,24 Q22,8 45,24 T90,24 T135,24 T180,24 L180,60 L0,60 Z" fill="rgba(14, 116, 144, 0.78)" />
+                <path class="submerge-wave-front" d="M0,30 Q22,16 45,30 T90,30 T135,30 T180,30 L180,60 L0,60 Z" fill="rgba(56, 189, 248, 0.72)" />
+                <path d="M6,30 Q26,18 46,30 T90,30 T134,30 T174,30" fill="none" stroke="#e0f2fe" stroke-width="3.5" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+          <div id="hero-safe-ice" class="hero-safe-ice">
+            <div class="safe-ice-top"><span>❄️ Güvenli Buz Kütlesi</span></div>
+            <div class="safe-ice-keel"></div>
+            <div class="safe-ice-ripple"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================ SCREEN 3: CELEBRATION & LIVE LEADERBOARD ================ -->
+    <section id="screen-finish" class="screen-section hidden">
+      <div class="finish-layout">
+        <!-- Personal Summary & Earned Badges -->
+        <div class="glass-card finish-hero-card">
+          <h2 id="finish-title">🎉 Buzul Kalesine Ulaştın!</h2>
+          <p id="finish-subtitle" class="card-sub"></p>
+
+          <div class="finish-stats-grid">
+            <div class="f-stat"><small>TOPLAM PUAN</small><strong id="finish-stat-score">0</strong></div>
+            <div class="f-stat"><small>TAMAMLAMA SÜRESİ</small><strong id="finish-stat-time">00:00</strong></div>
+            <div class="f-stat"><small>EN UZUN KOMBO</small><strong id="finish-stat-streak">0</strong></div>
+            <div class="f-stat"><small>ULAŞILAN ADIM</small><strong id="finish-stat-steps">12 / 12</strong></div>
+          </div>
+
+          <div class="finish-badges-section">
+            <h3>🏅 Kazandığın Rozetler ve Unvanlar</h3>
+            <div id="finish-my-badges" class="earned-badges-row"></div>
+          </div>
+
+          <div class="finish-cta-row">
+            <button id="btn-play-again" type="button" class="primary-cta">🔄 Yeni Sorularla Tekrar Oyna</button>
+            <button id="btn-back-studio" type="button" class="secondary-btn">🎨 Penguenini Özelleştir</button>
+          </div>
+        </div>
+
+        <!-- Live Class Podium & Detailed Leaderboard -->
+        <div class="glass-card leaderboard-card">
+          <div class="card-header-row">
+            <div>
+              <h2>🏆 Canlı Sınıf Podyumu &amp; Liderlik Tablosu</h2>
+              <p class="card-sub">Şube / Oda: <strong id="lb-room-name">9-A</strong> • Anlık güncellenir</p>
+            </div>
+            <span class="live-dot-pill">● CANLI</span>
+          </div>
+
+          <!-- 3-Tier Podium -->
+          <div id="live-podium" class="live-podium"></div>
+
+          <!-- Detailed Table -->
+          <div class="lb-table-wrap">
+            <table class="lb-table">
+              <thead>
+                <tr>
+                  <th>Sıra</th>
+                  <th>Avatar</th>
+                  <th>Kâşif</th>
+                  <th>Puan</th>
+                  <th>Süre</th>
+                  <th>Kazanılan Rozetler</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboard-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= PEDAGOGICAL "NEDEN YANLIŞTI?" TIP MODAL ================= -->
+  <div id="tip-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card tip-card">
+      <div id="tip-badge" class="tip-badge danger">💡 Neden Yanlıştı?</div>
+      <div id="tip-prompt" class="tip-prompt"></div>
+      <div class="tip-compare">
+        <div class="tip-box wrong">
+          <small>Seçtiğin Buz Adacığı</small>
+          <strong id="tip-chosen"></strong>
+        </div>
+        <div class="tip-box right">
+          <small>Doğru Veri Türü</small>
+          <strong id="tip-correct"></strong>
+        </div>
+      </div>
+      <div class="tip-explanation-box">
+        <span>🧠</span>
+        <p id="tip-explanation"></p>
+      </div>
+      <div id="tip-lives-bar" class="tip-lives-bar"></div>
+      <button id="btn-tip-continue" type="button" class="primary-cta">Anladım, Devam Et →</button>
+    </div>
+  </div>
+
+  <!-- ================= LEVEL TRANSITION CELEBRATION MODAL ================= -->
+  <div id="level-up-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card level-up-card">
+      <div id="lvlup-badge" class="lvlup-badge">🎉 SEVİYE 1 TAMAMLANDI!</div>
+      <h2 id="lvlup-next-title">🌬️ Seviye 2: Fırtına Boğazı</h2>
+      <p id="lvlup-desc" class="card-sub"></p>
+
+      <div class="lvlup-challenge-box">
+        <span>⚠️</span>
+        <div>
+          <small>YENİ ZORLAYICI UNSUR</small>
+          <strong id="lvlup-challenge"></strong>
+        </div>
+      </div>
+
+      <div class="lvlup-rewards-row">
+        <span class="reward-pill">⭐ +250 Seviye Bonusu</span>
+        <span id="lvlup-life-reward" class="reward-pill">🐟 +1 Can Yenilendi</span>
+        <span class="reward-pill">📡🛡️ Güçler Taze!</span>
+      </div>
+
+      <button id="btn-level-continue" type="button" class="primary-cta">🚀 Yeni Seviyeye Geç!</button>
+    </div>
+  </div>
+
+  <!-- ================= DATA TYPES MINI GUIDE MODAL ================= -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card guide-modal-card">
+      <div class="card-header-row">
+        <h2>📚 6 Veri Türü Hızlı Rehberi</h2>
+        <button id="btn-close-guide" type="button" class="icon-close-btn">✕</button>
+      </div>
+      <div id="guide-modal-grid" class="guide-grid"></div>
+    </div>
+  </div>
+
+  <!-- ================= TEACHER CONTROL PANEL & PROJECTION MODE (PIN: gg1234) ================= -->
+  <div id="teacher-overlay" class="teacher-overlay hidden" role="dialog" aria-modal="true">
+    <!-- PIN Gate -->
+    <div id="teacher-pin-gate" class="modal-card pin-gate-card">
+      <div class="card-header-row">
+        <h2>👩‍🏫 Öğretmen Kontrol Paneli</h2>
+        <button id="btn-close-teacher-gate" type="button" class="icon-close-btn">✕</button>
+      </div>
+      <p class="card-sub">Projeksiyon modunu, canlı sınıf takibini ve bulut ayarlarını açmak için öğretmen PIN kodunu girin.</p>
+      <div class="form-group">
+        <label for="teacher-pin-input">Öğretmen PIN Kodu</label>
+        <input id="teacher-pin-input" type="password" placeholder="PIN kodunu girin..." autocomplete="off" />
+      </div>
+      <div id="teacher-pin-error" class="form-error"></div>
+      <button id="btn-teacher-pin-submit" type="button" class="primary-cta">🔓 Panele Giriş Yap</button>
+    </div>
+
+    <!-- Unlocked Teacher Dashboard -->
+    <div id="teacher-dashboard" class="teacher-dashboard hidden">
+      <div class="t-header">
+        <div class="t-title-group">
+          <h2>👩‍🏫 Öğretmen Projeksiyon &amp; Sınıf Kontrol Paneli</h2>
+          <span id="t-cloud-status" class="cloud-pill local">🟡 Yerel / Demo Modu</span>
+        </div>
+        <div class="t-header-actions">
+          <button id="btn-teacher-demo" type="button" class="secondary-btn">🤖 Demo Sınıf Ekle</button>
+          <button id="btn-toggle-projection" type="button" class="secondary-btn">📽️ Projeksiyon Modu</button>
+          <button id="btn-teacher-reset" type="button" class="danger-btn">🗑️ Sınıf Verilerini Sıfırla</button>
+          <button id="btn-close-teacher" type="button" class="icon-close-btn">✕</button>
+        </div>
+      </div>
+
+      <!-- Room Selector Bar -->
+      <div class="t-toolbar">
+        <div class="t-rooms-group">
+          <span>İzlenen Şube: <strong id="teacher-active-room-label">9-A</strong></span>
+          <div id="teacher-room-tabs" class="t-room-tabs"></div>
+        </div>
+        <div class="t-custom-room-box">
+          <input id="teacher-custom-room" type="text" placeholder="Özel Oda Kodu..." />
+          <button id="btn-teacher-custom-go" type="button" class="secondary-btn">Aç</button>
+        </div>
+      </div>
+
+      <!-- Class KPI Strip -->
+      <div class="t-stats-strip">
+        <div class="t-kpi"><small>TOPLAM ÖĞRENCİ</small><strong id="t-stat-total">0</strong></div>
+        <div class="t-kpi"><small>BUZDA İLERLEYEN</small><strong id="t-stat-active">0</strong></div>
+        <div class="t-kpi"><small>KALEYE ULAŞAN</small><strong id="t-stat-finished">0</strong></div>
+        <div class="t-kpi"><small>SINIF ORT. PUAN</small><strong id="t-stat-avg">0</strong></div>
+        <div class="t-kpi wide"><small>EN ÇOK ZORLANILAN VERİ TÜRÜ</small><strong id="t-stat-hardest">Henüz yok</strong></div>
+      </div>
+
+      <!-- Live Lake Projection Map -->
+      <div class="t-section">
+        <div class="t-section-head">
+          <h3>🧊 Canlı Buz Gölü İlerleme Haritası</h3>
+          <small>Öğrencilerin penguenleri 12 buz adımı boyunca anlık hareket eder</small>
+        </div>
+        <div id="teacher-lake-projection" class="t-lake-projection"></div>
+      </div>
+
+      <!-- Live Student Roster -->
+      <div class="t-section">
+        <div class="t-section-head">
+          <h3>📊 Anlık Öğrenci Durumları ve Canlar</h3>
+        </div>
+        <div id="teacher-student-list" class="t-student-list"></div>
+      </div>
+
+      <!-- Firebase Cloud Realtime Sync Setup -->
+      <div class="t-section t-cloud-panel">
+        <div class="t-section-head">
+          <h3>☁️ Gerçek Zamanlı Bulut Bağlantısı (Firebase Realtime Database)</h3>
+          <small>Farklı ağlardan ve bilgisayarlardan tüm sınıfı milisaniyeler içinde senkronize etmek için Firebase veritabanı URL'nizi yapıştırın.</small>
+        </div>
+        <div class="t-cloud-form">
+          <input id="fb-url-input" type="text" placeholder="https://proje-adiniz-default-rtdb.europe-west1.firebasedatabase.app" />
+          <button id="btn-fb-connect" type="button" class="primary-btn-sm">⚡ Buluta Bağlan</button>
+          <button id="btn-copy-share-link" type="button" class="secondary-btn">🔗 Öğrenci Linkini Kopyala</button>
+        </div>
+        <div id="fb-config-msg" class="t-cloud-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Scripts (Sıfır derleme, hem file:// hem HTTP/HTTPS ile tam uyumlu) -->
+  <script src="js/config.js" defer></script>
+  <script src="js/questions.js" defer></script>
+  <script src="js/penguin-svg.js" defer></script>
+  <script src="js/audio.js" defer></script>
+  <script src="js/db.js" defer></script>
+  <script src="js/game-scene.js" defer></script>
+  <script src="js/teacher.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
